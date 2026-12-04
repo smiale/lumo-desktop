@@ -491,9 +491,16 @@ impl ToolRegistry {
             &activity,
             self.has_ever_succeeded(&descriptor.id),
         );
+        // Context-space fix: don't advertise a connector's full tool roster to the web app (and
+        // from there into the model's prompt catalog) unless the connector is enabled and ready.
+        // Disabled or not-yet-connected connectors keep their identity and can still be
+        // connected from Settings, but their tool schemas no longer consume context tokens.
+        let eligible = self.is_connector_enabled(&descriptor.id)
+            && matches!(readiness, Readiness::Ready);
         let tools: Vec<ToolDefinition> = connector
             .tools()
             .into_iter()
+            .filter(|_| eligible)
             .map(|mut tool| {
                 if let Some(policy) = self.saved_tool_policy(&descriptor.id, &tool.name) {
                     tool.policy = policy;
