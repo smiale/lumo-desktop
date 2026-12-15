@@ -54,6 +54,7 @@ use rmcp::transport::{StreamableHttpClientTransport, TokioChildProcess};
 use rmcp::ServiceExt;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tauri::AppHandle;
@@ -129,6 +130,45 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_secs(60);
 const MCP_OAUTH_REDIRECT_PORTS: [u16; 3] = [9876, 9877, 9878];
 
+/// How many times a stdio server may be restarted for one tool call before the call gives up.
+/// A server that dies on startup is respawned by every retry and by every later call, which on a
+/// machine already strained by the process is how one bad `npx` package turns into unbounded
+/// churn. The two attempts that are always allowed are the first spawn and the single reconnect
+/// in `invoke_once_retrying`; this bounds only what comes after that.
+const MAX_RECONNECT_SPAWNS_PER_CALL: usize = 2;
+
+/// Restarts of stdio server processes, counted across connectors because one runaway server is
+/// usually a machine-wide problem. Reset when a session opens or closes cleanly, so a server that
+/// behaves again later is not permanently distrusted.
+static STDIO_RESTARTS: AtomicUsize = AtomicUsize::new(0);
+
+fn note_stdio_restart(connector_id: &str) -> Result<(), ToolError> {
+    let restarts = STDIO_RESTARTS.fetch_add(1, Ordering::SeqCst) + 1;
+    if restarts > MAX_RECONNECT_SPAWNS_PER_CALL {
+        warn!(
+            "{connector_id}: refused to restart the server again ({restarts} restarts); \
+             it is likely failing at startup"
+        );
+        return Err(ToolError::Unreachable(format!(
+            "{connector_id}: the server keeps exiting as soon as it starts, so Lumo stopped \
+             restarting it for this call. Check the command, its arguments and its environment \
+             in Settings, then reconnect the connector."
+        )));
+    }
+    Ok(())
+}
+
+pub fn clear_stdio_restarts() {
+    STDIO_RESTARTS.store(0, Ordering::SeqCst);
+}
+
+/// Whether a dead stdio session may be replaced by a new process, without charging the budget.
+/// Callers that want to skip a retry use this to avoid respawning a server that is failing at
+/// startup; the reconnect itself still goes through [`note_stdio_restart`].
+pub fn stdio_restarts_available() -> bool {
+    STDIO_RESTARTS.load(Ordering::SeqCst) < MAX_RECONNECT_SPAWNS_PER_CALL
+}
+
 /// The variables set on top of the inherited ones: the resolved search path, then the config's
 /// `env` laid over it.
 fn child_env(env: &HashMap<String, String>, search_path: &str) -> HashMap<String, String> {
@@ -144,6 +184,9 @@ pub struct McpConnector {
     tool_cache: Box<dyn ToolCache>,
     tools: RwLock<Vec<ToolDefinition>>,
     client: Mutex<Option<RunningService<RoleClient, ClientConfig>>>,
+    /// Whether the session above was ever opened successfully. Closing it starts a fresh process
+    /// on the next call; only that second and later attempt is charged against the restart cap.
+    was_open: AtomicBool,
     credentials: RwLock<CredentialState>,
     call_timeout: Duration,
     catalog: bool,
@@ -167,6 +210,7 @@ impl McpConnector {
             tools: RwLock::new(tools),
             tool_cache,
             client: Mutex::new(None),
+            was_open: AtomicBool::new(false),
             credentials: RwLock::new(credentials),
             call_timeout: DEFAULT_CALL_TIMEOUT,
             catalog,
@@ -383,6 +427,12 @@ impl McpConnector {
         let mut guard = self.client.lock().await;
         if guard.is_some() {
             return Ok(());
+        }
+        // Reopening a session the registry just dropped is a restart of the server process.
+        // The first reconnect after a live session is lost is free; what follows it is charged,
+        // so a server that exits during initialization cannot be respawned without limit.
+        if self.was_open.swap(false, Ordering::SeqCst) {
+            note_stdio_restart(&self.id)?;
         }
 
         let service = match &self.config.transport {
@@ -622,6 +672,9 @@ impl McpConnector {
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = tools;
         *guard = Some(service);
+        self.was_open.store(true, Ordering::SeqCst);
+        // A server that completed initialization is in good standing again.
+        clear_stdio_restarts();
         Ok(())
     }
 
@@ -795,6 +848,10 @@ impl McpConnector {
     /// Ends the session and falls back to the cached tool list.
     async fn close_session(&self) {
         let service = self.client.lock().await.take();
+        if service.is_some() {
+            // The next `ensure_connected` starts a replacement process for one that ran.
+            self.was_open.store(true, Ordering::SeqCst);
+        }
         if let Some(service) = service {
             let _ = service.cancel().await;
         }
