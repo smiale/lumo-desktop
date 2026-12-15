@@ -45,6 +45,9 @@ const INHERITED_ENV: &[&str] = &[
     "PYENV_ROOT",
     "ASDF_DIR",
     "ASDF_DATA_DIR",
+    // Node's heap ceiling. A stdio MCP server that runs out of memory spawns an endless
+    // crash-and-reconnect loop; letting the user cap it in their shell stops the churn.
+    "NODE_OPTIONS",
     // Windows programs fail to start, or fail oddly, without these.
     "SYSTEMROOT",
     "SYSTEMDRIVE",
@@ -106,6 +109,7 @@ mod tests {
             ("OPENAI_API_KEY", "sk-secret"),
             ("NPM_TOKEN", "npm_secret"),
             ("SSH_AUTH_SOCK", "/tmp/agent.sock"),
+            ("NODE_OPTIONS", "--max-old-space-size=512"),
             ("PATH", "/usr/bin"),
         ]
         .map(|(name, value)| (name.into(), value.into()));
@@ -121,6 +125,7 @@ mod tests {
                 "DBUS_SESSION_BUS_ADDRESS",
                 "HOME",
                 "LC_ALL",
+                "NODE_OPTIONS",
                 "SystemRoot",
                 "https_proxy"
             ],
