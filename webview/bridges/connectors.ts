@@ -295,6 +295,9 @@ const connectorIcons = typeof __LUMO_CONNECTOR_ICONS__ === 'undefined' ? {} : __
   let deferrableTools: NamespacedTool[] = [];
   let advertisedTools: OpenAITool[] = [];
   let initPromise: Promise<void> | null = null;
+  /** Serialises connector-change reloads so rapid events (e.g. warm-up connecting every
+   *  connector at startup) collapse into a single registry reload instead of one per event. */
+  let reloadPromise: Promise<void> | null = null;
   /** Connectors attached to each scheduled run, by run id, as registered with native. */
   const runConnectors = new Map<string, { connectors: Set<string>; readOnly: Set<string> }>();
   const MAX_TRACKED_RUNS = 64;
@@ -620,8 +623,8 @@ const connectorIcons = typeof __LUMO_CONNECTOR_ICONS__ === 'undefined' ? {} : __
         window.__TAURI__?.event?.listen ||
         window.__TAURI_INTERNALS__?.event?.listen;
       if (listen) {
-        await listen('connector:changed', () => loadRegistry());
-        await listen('connectors:changed', () => loadRegistry());
+        await listen('connector:changed', () => reloadRegistry());
+        await listen('connectors:changed', () => reloadRegistry());
         // The user added or removed a connector in Settings. The web app counts these in
         // telemetry; it gets only the action and the kind, never which connector.
         await listen('telemetry:connector', (event) => {
@@ -670,6 +673,19 @@ const connectorIcons = typeof __LUMO_CONNECTOR_ICONS__ === 'undefined' ? {} : __
       });
     }
     return initPromise;
+  }
+
+  /** Serialised registry reload for connector-change events. Rapid events collapse into one
+   *  reload instead of one IPC round-trip per event. */
+  async function reloadRegistry(): Promise<void> {
+    if (!reloadPromise) {
+      reloadPromise = (async () => {
+        await loadRegistry();
+      })().finally(() => {
+        reloadPromise = null;
+      });
+    }
+    return reloadPromise;
   }
 
   function getNativeTools(): NamespacedTool[] {
