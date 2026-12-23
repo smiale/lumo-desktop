@@ -8,8 +8,8 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 use crate::settings::{self, load_device_settings};
 use crate::tools::{self, registry::ToolRegistry};
 use crate::{
-    account, browser_login, downloads, main_window, notifications, pdf_export, quick_ask,
-    reporting, reset, schedules, skills, theme, tray, updater, webview,
+    account, browser_login, chat_window, downloads, main_window, notifications, pdf_export,
+    quick_ask, reporting, reset, schedules, skills, theme, tray, updater, webview,
 };
 
 pub fn run() {
@@ -56,6 +56,7 @@ pub fn run() {
                 quick_ask::window::inject_search,
                 quick_ask::window::hide_search,
                 quick_ask::take_quick_ask,
+                chat_window::create_chat_window,
                 settings::commands::get_app_settings,
                 settings::commands::save_app_settings,
                 settings::window::close_settings_window,

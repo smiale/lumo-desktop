@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-create-chat-window"
+description = "Opens a new top-level chat window running the hosted Lumo web app."
+commands.allow = ["create_chat_window"]

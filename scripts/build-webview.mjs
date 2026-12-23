@@ -39,6 +39,7 @@ const entries = {
     'bridges/file-handoff.ts': 'file-handoff.js',
     'bridges/skills.ts': 'skills.js',
     'bridges/quick-ask.ts': 'quick-ask.js',
+    'bridges/new-chat-window.ts': 'new-chat-window.js',
     'bridges/theme-reporter.ts': 'theme-reporter.js',
     'bridges/spellcheck-off.ts': 'spellcheck-off.js',
     // Loaded by the local pages in static/.

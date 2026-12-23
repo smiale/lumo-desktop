@@ -42,14 +42,14 @@ fn ensure_overlay(app_handle: &AppHandle) -> Result<(), String> {
             .auto_resize()
             .general_autofill_enabled(false)
             .initialization_script(include_str!("../../dist/scripts/spellcheck-off.js"))
-            .on_navigation({
-                let app_handle = app_handle.clone();
-                move |url| webview::handle_navigation(&app_handle, url)
-            })
-            .on_new_window({
-                let app_handle = app_handle.clone();
-                move |url, _features| webview::handle_new_window(&app_handle, &url)
-            });
+        .on_navigation({
+            let app_handle = app_handle.clone();
+            move |url| webview::handle_navigation(&app_handle, main_window::LABEL, url)
+        })
+        .on_new_window({
+            let app_handle = app_handle.clone();
+            move |url, _features| webview::handle_new_window(&app_handle, main_window::LABEL, &url)
+        });
 
         window
             .add_child(builder, LogicalPosition::new(0.0, 0.0), size)

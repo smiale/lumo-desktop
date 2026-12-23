@@ -12,6 +12,7 @@ mod macos_overrides;
 mod main_window;
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 mod microphone;
+mod chat_window;
 mod notifications;
 mod pdf_export;
 mod quick_ask;
