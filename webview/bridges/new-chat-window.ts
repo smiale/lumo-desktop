@@ -75,16 +75,6 @@ function ensureButtons() {
   container.appendChild(newButton);
   container.appendChild(refreshButton);
   document.body.appendChild(container);
-
-  // Auto-refresh when the window regains focus so a chat list created in another
-  // window shows up without the user having to click the reload button.
-  // Reloading loses any unsaved input in this window, so the manual button
-  // remains available for users who want to avoid that.
-  window.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      void location.reload();
-    }
-  });
 }
 
 // Poll for <body> so we can attach as soon as the hosted page is usable.
