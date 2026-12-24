@@ -62,7 +62,7 @@ const connectorIcons = typeof __LUMO_CONNECTOR_ICONS__ === 'undefined' ? {} : __
 
   const ACCOUNT_SCOPED_COMMANDS = new Set([
     'get_tool_registry',
-    'get_builtin_tools',
+    'get_tool_registry_full',
     'invoke_tool',
     'register_schedule_execution_context',
     'connect_connector',
@@ -593,12 +593,23 @@ const connectorIcons = typeof __LUMO_CONNECTOR_ICONS__ === 'undefined' ? {} : __
 
   async function loadRegistry(): Promise<ConnectorManifest[]> {
     if (isTauri()) {
-      const registry = await tauriInvoke<ConnectorManifest[]>('get_tool_registry');
+      let snapshot: { manifests: ConnectorManifest[]; builtins: ToolDefinition[] };
+      try {
+        snapshot = await tauriInvoke<{
+          manifests: ConnectorManifest[];
+          builtins: ToolDefinition[];
+        }>('get_tool_registry_full');
+      } catch {
+        // Fallback to separate commands if the combined command isn't available
+        // (e.g. webview built against an older Rust binary).
+        const registry = await tauriInvoke<ConnectorManifest[]>('get_tool_registry');
+        const builtins = await tauriInvoke<ToolDefinition[]>('get_builtin_tools');
+        snapshot = { manifests: registry, builtins };
+      }
       desktopFeatureFlags = await tauriInvoke<{ experimentalConnectors: boolean }>('get_desktop_feature_flags')
         .catch(() => ({ experimentalConnectors: false }));
-      manifests = registry.map(describeManifest);
-      const builtins = await tauriInvoke<ToolDefinition[]>('get_builtin_tools');
-      builtinTools = builtins.map((tool) => {
+      manifests = snapshot.manifests.map(describeManifest);
+      const builtins = snapshot.builtins.map((tool) => {
         const { connectorId, toolName } = parseNamespaced(tool.name);
         return { ...tool, connector_id: connectorId, tool_name: toolName };
       });

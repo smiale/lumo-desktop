@@ -88,6 +88,7 @@ pub fn run() {
                 schedules::bridge::schedule_unsettled,
                 schedules::bridge::schedule_report_status,
                 tools::commands::get_tool_registry,
+                tools::commands::get_tool_registry_full,
                 tools::commands::get_builtin_tools,
                 tools::commands::is_secure_storage_available,
                 tools::commands::set_connector_enabled,

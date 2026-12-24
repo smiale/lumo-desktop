@@ -209,6 +209,27 @@ pub async fn get_builtin_tools(
     Ok(registry.builtin_tools())
 }
 
+/// One IPC round-trip for both connector manifests and builtin tools, so a window load
+/// doesn't pay two commands for the same registry snapshot.
+#[derive(serde::Serialize)]
+pub struct ToolRegistrySnapshot {
+    pub manifests: Vec<ConnectorManifest>,
+    pub builtins: Vec<ToolDefinition>,
+}
+
+#[tauri::command]
+pub async fn get_tool_registry_full(
+    user_id: Option<String>,
+    app_handle: AppHandle,
+    registry: State<'_, ToolRegistry>,
+) -> Result<ToolRegistrySnapshot, String> {
+    record_request_account(&app_handle, user_id.as_deref()).await?;
+    Ok(ToolRegistrySnapshot {
+        manifests: registry.all_manifests(),
+        builtins: registry.builtin_tools(),
+    })
+}
+
 #[tauri::command]
 pub async fn set_connector_enabled(
     connector_id: String,
