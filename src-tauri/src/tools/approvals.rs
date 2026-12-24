@@ -11,7 +11,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
-const DEFAULT_APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
+const DEFAULT_APPROVAL_TIMEOUT: Duration = Duration::from_secs(600);
 const APPROVAL_TIMEOUT_ENV: &str = "LUMO_APPROVAL_TIMEOUT_MS";
 
 static PENDING: OnceLock<Mutex<HashMap<String, oneshot::Sender<ApprovalDecision>>>> =
