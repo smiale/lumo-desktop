@@ -17,6 +17,10 @@ const BUNDLED_PAGES_CAPABILITY: &str = include_str!("../capabilities/default.jso
 /// The bundled pages' permissions, granted to the hosted web app only at `lumo_url`'s exact
 /// origin and only in the main window. A release build therefore trusts production alone, not
 /// every Lumo environment.
+/// The hosted Lumo web app's permissions, granted at `lumo_url`'s origin in every window.
+///
+/// `remote` restricts this to `LUMO_URL` alone; `windows: ["*"]` lets any window that loads the
+/// web app use those permissions.
 pub fn web_app_capability(lumo_url: &str) -> Result<String, String> {
     use tauri::utils::acl::capability::{Capability, CapabilityRemote};
 
@@ -29,12 +33,12 @@ pub fn web_app_capability(lumo_url: &str) -> Result<String, String> {
     let mut capability: Capability = serde_json::from_str(BUNDLED_PAGES_CAPABILITY)
         .map_err(|e| format!("bundled capability is invalid: {e}"))?;
     capability.identifier = "web-app".into();
-    capability.description = "The hosted Lumo web app in the main window.".into();
+    capability.description = "The hosted Lumo web app.".into();
     capability.local = false;
     capability.remote = Some(CapabilityRemote {
         urls: vec![origin.ascii_serialization()],
     });
-    capability.windows = vec![LABEL.into()];
+    capability.windows = vec!["*".into()];
     capability.webviews = vec![];
     serde_json::to_string(&capability).map_err(|e| e.to_string())
 }
@@ -67,15 +71,18 @@ pub fn build(app: &App) -> tauri::Result<WebviewWindow> {
         .initialization_script(include_str!("../dist/scripts/file-handoff.js"))
         .initialization_script(include_str!("../dist/scripts/theme-reporter.js"))
         .initialization_script(include_str!("../dist/scripts/spellcheck-off.js"))
+        .initialization_script(include_str!("../dist/scripts/new-chat-window.js"))
         .on_download(downloads::on_download)
         .disable_drag_drop_handler()
         .on_navigation({
             let app_handle = app.handle().clone();
-            move |url| webview::handle_navigation(&app_handle, url)
+            let label = LABEL.to_string();
+            move |url| webview::handle_navigation(&app_handle, &label, url)
         })
         .on_new_window({
             let app_handle = app.handle().clone();
-            move |url, _features| webview::handle_new_window(&app_handle, &url)
+            let label = LABEL.to_string();
+            move |url, _features| webview::handle_new_window(&app_handle, &label, &url)
         })
         .build()?;
 
@@ -210,7 +217,7 @@ fn set_linux_page_visible(widget: &impl gtk::glib::IsA<gtk::Widget>, visible: bo
 
 #[cfg(test)]
 mod tests {
-    use super::{web_app_capability, LABEL};
+    use super::web_app_capability;
     use tauri::utils::acl::capability::Capability;
 
     fn capability(lumo_url: &str) -> Capability {
@@ -223,7 +230,7 @@ mod tests {
         let remote = capability.remote.expect("remote origins");
         assert_eq!(remote.urls, ["https://lumo.proton.me"]);
         assert!(!capability.local);
-        assert_eq!(capability.windows, [LABEL]);
+        assert_eq!(capability.windows, ["*"]);
     }
 
     #[test]

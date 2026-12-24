@@ -9,6 +9,8 @@ pub use connector::{
 
 use super::auth::{Activity, ConnectorStatus, Interactive, Readiness, Stored};
 use super::connector_state::{Choice, ConnectorState, ToolPolicy};
+use super::connectors::mcp::{self};
+use super::MCP_CONNECTOR_PREFIX;
 use super::error::{AuthError, ConnectError, ToolError};
 use super::exposure::{ApprovalReason, Exposure, Gate, RequestUrl, Scope, ToolRisk};
 use super::hidden_text;
@@ -495,9 +497,16 @@ impl ToolRegistry {
             &activity,
             self.has_ever_succeeded(&descriptor.id),
         );
+        // Context-space fix: don't advertise a connector's full tool roster to the web app (and
+        // from there into the model's prompt catalog) unless the connector is enabled and ready.
+        // Disabled or not-yet-connected connectors keep their identity and can still be
+        // connected from Settings, but their tool schemas no longer consume context tokens.
+        let eligible = self.is_connector_enabled(&descriptor.id)
+            && matches!(readiness, Readiness::Ready);
         let tools: Vec<ToolDefinition> = connector
             .tools()
             .into_iter()
+            .filter(|_| eligible)
             .map(|mut tool| {
                 if let Some(policy) = self.saved_tool_policy(&descriptor.id, &tool.name) {
                     tool.policy = policy;
@@ -784,7 +793,8 @@ impl ToolRegistry {
     /// Re-establishes a session that turned out to be dead and retries the call once.
     ///
     /// Applies to a transport failure on a connector with a session; every other failure is
-    /// returned as it came.
+    /// returned as it came. A retry costs a fresh server process for a stdio MCP server, so the
+    /// budget in [`mcp::note_stdio_restart`] bounds how often one can happen back to back.
     async fn invoke_once_retrying(
         &self,
         connector: &Arc<ConnectorHandle>,
@@ -809,6 +819,14 @@ impl ToolRegistry {
         let Some(session) = connector.as_session() else {
             return first;
         };
+
+        if connector.id().starts_with(MCP_CONNECTOR_PREFIX) && !mcp::stdio_restarts_available() {
+            warn!(
+                "{}: not reconnecting the server; it has restarted too many times",
+                connector.id()
+            );
+            return first;
+        }
 
         session.drop_session().await;
         invoke(input).await

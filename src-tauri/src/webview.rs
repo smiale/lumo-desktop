@@ -1,4 +1,5 @@
 use log::{error, info, warn};
+use std::collections::HashMap;
 use tauri::{Manager, WebviewUrl};
 
 /// Bundled sign-in page, shown whenever there is no session to load the web app with.
@@ -17,33 +18,33 @@ pub fn main_window_url() -> WebviewUrl {
     }
 }
 
-/// URL of the sign-in page, captured at startup so the window can be returned to it.
+/// URL of the sign-in page, captured per window so each can be returned to it.
 #[derive(Default)]
-pub struct LoginPage(std::sync::Mutex<Option<url::Url>>);
+pub struct LoginPage(std::sync::Mutex<HashMap<String, url::Url>>);
 
-/// Record the sign-in page the window starts on, then load the web app over it.
+/// Record the sign-in page `window_label` starts on, then load the web app over it.
 ///
 /// The bundled-asset URL differs by platform and between dev and release builds, and WebView2
 /// answers `about:blank` until its first navigation commits, so the URL is taken from that
-/// navigation rather than read off the window. Recording happens once, which is also what keeps
-/// the bounce back to sign-in from resuming again.
-fn remember_login_page(app_handle: &tauri::AppHandle, url: &url::Url) {
+/// navigation rather than read off the window. Recording happens once per window, which is also
+/// what keeps the bounce back to sign-in from resuming again.
+fn remember_login_page(app_handle: &tauri::AppHandle, window_label: &str, url: &url::Url) {
     let login_page = app_handle.state::<LoginPage>();
     let Ok(mut slot) = login_page.0.lock() else {
         error!("sign-in page lock poisoned");
         return;
     };
-    if slot.is_some() {
+    if slot.contains_key(window_label) {
         return;
     }
-    info!("sign-in page is at {url}");
-    *slot = Some(url.clone());
+    info!("sign-in page for {window_label} is at {url}");
+    slot.insert(window_label.to_string(), url.clone());
     drop(slot);
 
-    resume_web_app(app_handle);
+    resume_web_app(app_handle, window_label);
 }
 
-fn resume_web_app(app_handle: &tauri::AppHandle) {
+fn resume_web_app(app_handle: &tauri::AppHandle, window_label: &str) {
     if crate::e2e_testing_enabled() {
         return;
     }
@@ -57,33 +58,35 @@ fn resume_web_app(app_handle: &tauri::AppHandle) {
     };
 
     let app_handle = app_handle.clone();
+    let window_label = window_label.to_string();
     tauri::async_runtime::spawn(async move {
-        if let Some(webview) = app_handle.get_webview(crate::main_window::LABEL) {
+        if let Some(webview) = app_handle.get_webview(&window_label) {
             if let Err(e) = webview.navigate(url) {
-                error!("could not load the web app, staying on sign-in: {e}");
+                error!("could not load the web app in {window_label}, staying on sign-in: {e}");
             }
         }
     });
 }
 
-/// Return the main window to the sign-in page.
-fn show_login_page(app_handle: &tauri::AppHandle) {
+/// Return `window_label` to the sign-in page.
+fn show_login_page(app_handle: &tauri::AppHandle, window_label: &str) {
     let Some(url) = app_handle
         .state::<LoginPage>()
         .0
         .lock()
         .ok()
-        .and_then(|slot| slot.clone())
+        .and_then(|slot| slot.get(window_label).cloned())
     else {
-        warn!("sign-in page URL unknown, cannot return to it");
+        warn!("sign-in page URL unknown for {window_label}, cannot return to it");
         return;
     };
 
     let app_handle = app_handle.clone();
+    let window_label = window_label.to_string();
     tauri::async_runtime::spawn(async move {
-        if let Some(webview) = app_handle.get_webview(crate::main_window::LABEL) {
+        if let Some(webview) = app_handle.get_webview(&window_label) {
             if let Err(e) = webview.navigate(url) {
-                error!("could not return to sign-in: {e}");
+                error!("could not return to sign-in in {window_label}: {e}");
             }
         }
     });
@@ -193,24 +196,24 @@ fn classify(url: &url::Url) -> Navigation {
     }
 }
 
-/// Decide whether the main window may follow `url`, acting on the refusal when it may not.
+/// Decide whether `window_label` may follow `url`, acting on the refusal when it may not.
 ///
 /// Registered as the window's navigation handler.
-pub fn handle_navigation(app_handle: &tauri::AppHandle, url: &url::Url) -> bool {
+pub fn handle_navigation(app_handle: &tauri::AppHandle, window_label: &str, url: &url::Url) -> bool {
     if super::updater::is_required(app_handle) {
         return false;
     }
     match classify(url) {
         Navigation::Follow => {
             if is_bundled_page(url) {
-                remember_login_page(app_handle, url);
+                remember_login_page(app_handle, window_label, url);
             }
             true
         }
         Navigation::SignIn => {
             info!("session ended at {}, returning to sign-in", url.path());
             super::account::clear_on_session_loss(app_handle);
-            show_login_page(app_handle);
+            show_login_page(app_handle, window_label);
             false
         }
         Navigation::SwitchAccount => {
@@ -219,7 +222,7 @@ pub fn handle_navigation(app_handle: &tauri::AppHandle, url: &url::Url) -> bool 
             // Under `tauri dev` the `proton-lumo://` callback never arrives, so the handoff needs
             // the sign-in page's "I've signed in" button, which a switch never lands on.
             #[cfg(debug_assertions)]
-            show_login_page(app_handle);
+            show_login_page(app_handle, window_label);
             false
         }
         Navigation::Browser => {
@@ -319,9 +322,10 @@ fn confirm_and_open(app_handle: &tauri::AppHandle, url: url::Url) {
 /// Always denies: the only thing the response can grant is a popup webview the app has no use for
 pub fn handle_new_window(
     app_handle: &tauri::AppHandle,
+    window_label: &str,
     url: &url::Url,
 ) -> tauri::webview::NewWindowResponse<tauri::Wry> {
-    handle_navigation(app_handle, url);
+    handle_navigation(app_handle, window_label, url);
     tauri::webview::NewWindowResponse::Deny
 }
 

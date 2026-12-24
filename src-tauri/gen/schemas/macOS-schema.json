@@ -201,6 +201,12 @@
           "markdownDescription": "Obtains credentials, opens a session, or cancels a pending connection."
         },
         {
+          "description": "Opens a new top-level chat window running the hosted Lumo web app.",
+          "type": "string",
+          "const": "allow-create-chat-window",
+          "markdownDescription": "Opens a new top-level chat window running the hosted Lumo web app."
+        },
+        {
           "description": "Read desktop feature flags and report them from the main webview.",
           "type": "string",
           "const": "allow-desktop-feature-flags",
