@@ -2,7 +2,7 @@ use super::exposure::ApprovalReason;
 use super::registry::{ApprovalDecision, ApprovalGate};
 use crate::reporting::approval_failure;
 use async_trait::async_trait;
-use log::{info, warn};
+use log::{info};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,23 +33,12 @@ fn parse_timeout_ms(raw: &str) -> Option<Duration> {
 fn approval_timeout() -> Duration {
     static TIMEOUT: OnceLock<Duration> = OnceLock::new();
     *TIMEOUT.get_or_init(|| {
-        if !crate::e2e_testing_enabled() {
-            return DEFAULT_APPROVAL_TIMEOUT;
-        }
         let Ok(raw) = std::env::var(APPROVAL_TIMEOUT_ENV) else {
             return DEFAULT_APPROVAL_TIMEOUT;
         };
         match parse_timeout_ms(&raw) {
-            Some(timeout) => {
-                info!("approval timeout set to {timeout:?}");
-                timeout
-            }
-            None => {
-                warn!(
-                    "ignoring invalid {APPROVAL_TIMEOUT_ENV}={raw:?}, using {DEFAULT_APPROVAL_TIMEOUT:?}"
-                );
-                DEFAULT_APPROVAL_TIMEOUT
-            }
+            Some(timeout) => timeout,
+            None => DEFAULT_APPROVAL_TIMEOUT,
         }
     })
 }
